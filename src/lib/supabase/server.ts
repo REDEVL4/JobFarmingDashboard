@@ -90,3 +90,24 @@ export async function getAuthenticatedOwner(): Promise<OwnerAuthResult> {
     };
   }
 }
+
+/**
+ * Validates same-origin CSRF headers for state-changing API routes.
+ * Returns an error string if rejected, or null if valid.
+ */
+export function validateSameOriginRequest(req: Request): string | null {
+  const secFetchSite = req.headers.get("sec-fetch-site");
+  if (secFetchSite && secFetchSite !== "same-origin") {
+    return "Forbidden: Cross-site request rejected (CSRF protection).";
+  }
+
+  const origin = req.headers.get("origin");
+  if (origin) {
+    const requestUrl = new URL(req.url);
+    if (origin !== requestUrl.origin) {
+      return "Forbidden: Cross-origin request rejected.";
+    }
+  }
+
+  return null;
+}

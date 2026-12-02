@@ -218,6 +218,98 @@ export interface DbOutreachInteraction {
   created_at: string;
 }
 
+export type OutreachLeadState =
+  | "discovered"
+  | "filtered"
+  | "scored"
+  | "queued"
+  | "drafting"
+  | "awaiting_approval"
+  | "approved"
+  | "sending"
+  | "sent"
+  | "skipped_duplicate"
+  | "skipped_low_score"
+  | "skipped_filtered"
+  | "skipped_do_not_contact"
+  | "rejected"
+  | "closed"
+  | "failed_draft"
+  | "failed_send"
+  | string;
+
+export interface DbOutreachLead {
+  id: string;
+  owner_id: string;
+  run_id?: string | null;
+  post_url: string;
+  source: "linkedin" | "gmail" | "x" | string;
+  source_ref?: string | null;
+  author_name?: string | null;
+  author_profile_url?: string | null;
+  author_headline?: string | null;
+  author_email?: string | null;
+  company?: string | null;
+  company_norm?: string | null;
+  role_title?: string | null;
+  role_title_norm?: string | null;
+  location?: string | null;
+  post_text?: string | null;
+  posted_at?: string | null;
+  has_clear_jd: boolean;
+  title_family?: "primary" | "secondary" | string | null;
+  score?: number | null;
+  score_breakdown?: Record<string, any> | null;
+  state: OutreachLeadState;
+  duplicate_reason?: string | null;
+  skip_reason?: string | null;
+  draft_channel?: "linkedin_connection_note" | "linkedin_message" | "email" | string | null;
+  draft_subject?: string | null;
+  draft_text?: string | null;
+  approved_text?: string | null;
+  resume_path?: string | null;
+  resume_note?: string | null;
+  jd_summary?: string | null;
+  applied_company_flag?: string | null;
+  approved_at?: string | null;
+  sent_at?: string | null;
+  error?: string | null;
+  created_at: string;
+  updated_at: string;
+  last_event_at?: string | null;
+  event_count?: number | null;
+}
+
+export interface DbOutreachLeadEvent {
+  id: number | string;
+  owner_id: string;
+  lead_id: string;
+  run_id?: string | null;
+  actor: "bot" | "owner" | "system" | "sender" | string;
+  event_type: string;
+  from_state?: string | null;
+  to_state?: string | null;
+  note?: string | null;
+  payload: Record<string, any>;
+  created_at: string;
+}
+
+export interface DbOutreachRun {
+  id: string;
+  owner_id: string;
+  run_key: string;
+  trigger: "manual" | "routine" | "test" | string;
+  status: "running" | "completed" | "failed" | string;
+  queue_floor: number;
+  started_at: string;
+  finished_at?: string | null;
+  source_counts: Record<string, any>;
+  state_counts: Record<string, any>;
+  cost_usd?: number | null;
+  notes?: string | null;
+  error?: string | null;
+}
+
 export interface DbSyncLogVerificationResults {
   status?: string;
   mailbox?: string;

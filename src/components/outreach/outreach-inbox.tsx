@@ -27,6 +27,10 @@ import {
   ChevronDown,
   ChevronUp,
   Send,
+  Save,
+  Globe,
+  Mail,
+  User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn, formatDateTime, formatRelativeTime } from "@/lib/utils";
@@ -36,12 +40,18 @@ import {
   buildRegeneratePayload,
   applyRegeneratedProposalText,
   buildOutreachTimeline,
+  getLeadDraftText,
+  canTransitionLead,
+  getLeadStateBadgeClass,
+  LEAD_STATE_FILTERS,
 } from "@/lib/outreach-helpers";
 import type { DbOutreachContact } from "@/types/database";
 import type {
   OutreachConversationItem,
   OutreachInteraction,
   OutreachProposal,
+  OutreachLead,
+  OutreachLeadEvent,
 } from "@/types/dashboard";
 
 interface OutreachInboxProps {
@@ -50,6 +60,11 @@ interface OutreachInboxProps {
   selectedContact: DbOutreachContact | null;
   initialInteractions: OutreachInteraction[];
   initialProposals: OutreachProposal[];
+  initialLeads?: OutreachLead[];
+  initialLeadCounts?: Record<string, number>;
+  initialSelectedLead?: OutreachLead | null;
+  initialLeadEvents?: OutreachLeadEvent[];
+  defaultTab?: "leads" | "contacts";
   initialOutreachMode?: "review" | "auto";
   initialAutoConnectionRequests?: boolean;
   initialAutoAcceptConnections?: boolean;
@@ -75,6 +90,11 @@ export function OutreachInbox({
   selectedContact,
   initialInteractions,
   initialProposals,
+  initialLeads = [],
+  initialLeadCounts = {},
+  initialSelectedLead = null,
+  initialLeadEvents = [],
+  defaultTab,
   initialOutreachMode = "review",
   initialAutoConnectionRequests = false,
   initialAutoAcceptConnections = false,
@@ -83,6 +103,306 @@ export function OutreachInbox({
   const [isPending, startTransition] = useTransition();
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const isRefreshing = isPending || isManualRefreshing;
+
+  // Inbox mode tab: default to Bot Leads on /outreach, Contacts when a specific contactId route is open
+  const [activeTab, setActiveTab] = useState<"leads" | "contacts">(
+    defaultTab ?? (selectedContactId ? "contacts" : "leads")
+  );
+
+  // Bot Leads state (loaded from jobbot.outreach_leads_list via API, React-state only updates)
+  const resolvedInitialLead =
+    initialSelectedLead || (initialLeads.length > 0 ? initialLeads[0] : null);
+  const [leads, setLeads] = useState<OutreachLead[]>(initialLeads);
+  const [leadCounts, setLeadCounts] = useState<Record<string, number>>(initialLeadCounts);
+  const [leadStateFilter, setLeadStateFilter] = useState<string>("awaiting_approval");
+  const [leadSearchQuery, setLeadSearchQuery] = useState<string>("");
+  const [isLoadingLeads, setIsLoadingLeads] = useState<boolean>(false);
+  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(
+    resolvedInitialLead?.id || null
+  );
+  const [selectedLead, setSelectedLead] = useState<OutreachLead | null>(resolvedInitialLead);
+  const [leadEvents, setLeadEvents] = useState<OutreachLeadEvent[]>(initialLeadEvents);
+  const [isLoadingLeadEvents, setIsLoadingLeadEvents] = useState<boolean>(false);
+  const [leadComposerText, setLeadComposerText] = useState<string>(
+    getLeadDraftText(resolvedInitialLead)
+  );
+  const leadComposerTextRef = useRef<string>(getLeadDraftText(resolvedInitialLead));
+  const leadSavedTextRef = useRef<string>(getLeadDraftText(resolvedInitialLead));
+  const leadTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [isSavingLeadDraft, setIsSavingLeadDraft] = useState<boolean>(false);
+  const [isTransitioningLead, setIsTransitioningLead] = useState<boolean>(false);
+  const [leadErrorFeedback, setLeadErrorFeedback] = useState<string | null>(null);
+  const [leadSuccessFeedback, setLeadSuccessFeedback] = useState<string | null>(null);
+  const [showFullPostText, setShowFullPostText] = useState<boolean>(false);
+
+  const leadTimelineItems = useMemo(() => {
+    return buildOutreachTimeline(leadEvents, { mode: "lead" });
+  }, [leadEvents]);
+
+  const filteredLeads = useMemo(() => {
+    if (!leadSearchQuery.trim()) return leads;
+    const q = leadSearchQuery.toLowerCase();
+    return leads.filter(
+      (lead) =>
+        (lead.author_name && lead.author_name.toLowerCase().includes(q)) ||
+        (lead.company && lead.company.toLowerCase().includes(q)) ||
+        (lead.role_title && lead.role_title.toLowerCase().includes(q)) ||
+        (lead.source && lead.source.toLowerCase().includes(q)) ||
+        (lead.location && lead.location.toLowerCase().includes(q)) ||
+        (lead.post_url && lead.post_url.toLowerCase().includes(q))
+    );
+  }, [leads, leadSearchQuery]);
+
+  const syncLeadTextarea = (nextText: string) => {
+    setLeadComposerText(nextText);
+    leadComposerTextRef.current = nextText;
+    leadSavedTextRef.current = nextText;
+    if (leadTextareaRef.current) {
+      leadTextareaRef.current.value = nextText;
+      leadTextareaRef.current.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  };
+
+  const fetchLeadDetailsAndEvents = async (leadId: string) => {
+    setIsLoadingLeadEvents(true);
+    setLeadErrorFeedback(null);
+    try {
+      const res = await fetch(`/api/outreach/leads/${encodeURIComponent(leadId)}`, {
+        cache: "no-store",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error || `Failed to load lead (${res.status})`);
+      }
+      if (json.lead) {
+        setSelectedLead(json.lead);
+        setLeads((prev) =>
+          prev.map((item) => (item.id === json.lead.id ? json.lead : item))
+        );
+        const draft = getLeadDraftText(json.lead);
+        syncLeadTextarea(draft);
+      }
+      setLeadEvents(Array.isArray(json.events) ? json.events : []);
+    } catch (err: any) {
+      console.error("[outreach] Failed to load lead events:", err);
+      setLeadErrorFeedback(err?.message || "Failed to load lead timeline.");
+    } finally {
+      setIsLoadingLeadEvents(false);
+    }
+  };
+
+  const fetchLeadsByState = async (stateFilter: string) => {
+    setIsLoadingLeads(true);
+    setLeadErrorFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/outreach/leads?state=${encodeURIComponent(stateFilter)}`,
+        { cache: "no-store" }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error || `Failed to load leads (${res.status})`);
+      }
+      const nextLeads: OutreachLead[] = Array.isArray(json.data) ? json.data : [];
+      setLeads(nextLeads);
+      if (json.counts) {
+        setLeadCounts(json.counts);
+      }
+      if (nextLeads.length > 0) {
+        const keepSelected = nextLeads.find((l) => l.id === selectedLeadId) || nextLeads[0];
+        setSelectedLeadId(keepSelected.id);
+        setSelectedLead(keepSelected);
+        syncLeadTextarea(getLeadDraftText(keepSelected));
+        await fetchLeadDetailsAndEvents(keepSelected.id);
+      } else {
+        setSelectedLeadId(null);
+        setSelectedLead(null);
+        setLeadEvents([]);
+        syncLeadTextarea("");
+      }
+    } catch (err: any) {
+      console.error("[outreach] Failed to load outreach leads:", err);
+      setLeadErrorFeedback(err?.message || "Failed to load bot leads.");
+    } finally {
+      setIsLoadingLeads(false);
+    }
+  };
+
+  const handleLeadFilterChange = (nextState: string) => {
+    setLeadStateFilter(nextState);
+    void fetchLeadsByState(nextState);
+  };
+
+  const handleSelectLead = (lead: OutreachLead) => {
+    setSelectedLeadId(lead.id);
+    setSelectedLead(lead);
+    setLeadErrorFeedback(null);
+    setLeadSuccessFeedback(null);
+    setShowFullPostText(false);
+    syncLeadTextarea(getLeadDraftText(lead));
+    void fetchLeadDetailsAndEvents(lead.id);
+  };
+
+  const handleSaveLeadDraft = async () => {
+    if (!selectedLead || isSavingLeadDraft || isTransitioningLead) return;
+    setIsSavingLeadDraft(true);
+    setLeadErrorFeedback(null);
+    setLeadSuccessFeedback(null);
+
+    const textToSave = leadTextareaRef.current
+      ? leadTextareaRef.current.value
+      : leadComposerTextRef.current;
+
+    try {
+      const res = await fetch(`/api/outreach/leads/${encodeURIComponent(selectedLead.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approved_text: textToSave }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error || `Failed to save draft (${res.status})`);
+      }
+
+      const updatedLead: OutreachLead = json.lead || {
+        ...selectedLead,
+        approved_text: textToSave,
+        updated_at: new Date().toISOString(),
+      };
+      setSelectedLead(updatedLead);
+      setLeads((prev) =>
+        prev.map((item) => (item.id === updatedLead.id ? updatedLead : item))
+      );
+      syncLeadTextarea(getLeadDraftText(updatedLead));
+
+      if (json.event) {
+        setLeadEvents((prev) =>
+          prev.some((ev) => String(ev.id) === String(json.event.id))
+            ? prev
+            : [...prev, json.event]
+        );
+      }
+      setLeadSuccessFeedback("Draft saved to approved_text and logged.");
+    } catch (err: any) {
+      console.error("[outreach] Save lead draft error:", err);
+      setLeadErrorFeedback(err?.message || "Failed to save draft.");
+    } finally {
+      setIsSavingLeadDraft(false);
+    }
+  };
+
+  const handleTransitionLead = async (
+    toState: "approved" | "rejected" | "drafting"
+  ) => {
+    if (!selectedLead || isTransitioningLead || isSavingLeadDraft) return;
+    setIsTransitioningLead(true);
+    setLeadErrorFeedback(null);
+    setLeadSuccessFeedback(null);
+
+    const currentText = leadTextareaRef.current
+      ? leadTextareaRef.current.value
+      : leadComposerTextRef.current;
+
+    const noteMap: Record<string, string> = {
+      approved: "Approved by owner",
+      rejected: "Rejected by owner",
+      drafting: "Redraft requested by owner",
+    };
+
+    try {
+      const res = await fetch(
+        `/api/outreach/leads/${encodeURIComponent(selectedLead.id)}/transition`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to_state: toState,
+            event_type: "state_change",
+            note: noteMap[toState] || null,
+            approved_text: toState === "approved" ? currentText : undefined,
+          }),
+        }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error || `Transition to ${toState} failed (${res.status})`);
+      }
+
+      const prevState = selectedLead.state;
+      const updatedLead: OutreachLead = json.lead || {
+        ...selectedLead,
+        state: toState,
+        approved_text: toState === "approved" ? currentText : selectedLead.approved_text,
+        updated_at: new Date().toISOString(),
+      };
+
+      setSelectedLead(updatedLead);
+      setLeads((prev) =>
+        prev.map((item) => (item.id === updatedLead.id ? updatedLead : item))
+      );
+
+      if (prevState !== updatedLead.state) {
+        setLeadCounts((prev) => ({
+          ...prev,
+          [prevState]: Math.max(0, (prev[prevState] || 1) - 1),
+          [updatedLead.state]: (prev[updatedLead.state] || 0) + 1,
+        }));
+      }
+
+      if (Array.isArray(json.events)) {
+        setLeadEvents(json.events);
+      } else if (json.event) {
+        setLeadEvents((prev) =>
+          prev.some((ev) => String(ev.id) === String(json.event.id))
+            ? prev
+            : [...prev, json.event]
+        );
+      }
+
+      const nextDraft = getLeadDraftText(updatedLead);
+      syncLeadTextarea(nextDraft);
+
+      setLeadSuccessFeedback(
+        toState === "approved"
+          ? "Lead approved."
+          : toState === "rejected"
+          ? "Lead rejected."
+          : "Lead moved back to drafting for redraft."
+      );
+    } catch (err: any) {
+      console.error("[outreach] Lead transition error:", err);
+      setLeadErrorFeedback(err?.message || `Failed to transition lead to ${toState}.`);
+    } finally {
+      setIsTransitioningLead(false);
+    }
+  };
+
+  // Load initial selected lead events if rendered without initialLeadEvents (e.g. /outreach/[contactId] switching to Bot Leads)
+  const initialLeadEventsLoadedRef = useRef<boolean>(initialLeadEvents.length > 0);
+  useEffect(() => {
+    if (activeTab !== "leads" || !selectedLeadId || initialLeadEventsLoadedRef.current) {
+      return;
+    }
+    initialLeadEventsLoadedRef.current = true;
+    let isMounted = true;
+    fetch(`/api/outreach/leads/${encodeURIComponent(selectedLeadId)}`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!isMounted || !json) return;
+        if (json.lead) {
+          setSelectedLead(json.lead);
+        }
+        if (Array.isArray(json.events)) {
+          setLeadEvents(json.events);
+        }
+      })
+      .catch((err) => {
+        console.error("[outreach] Initial lead event load failed:", err);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [activeTab, selectedLeadId]);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [proposals, setProposals] = useState<OutreachProposal[]>(initialProposals);
@@ -1006,13 +1326,236 @@ export function OutreachInbox({
 
   return (
     <div className="h-[calc(100vh-6.5rem)] md:h-[calc(100vh-8.5rem)] min-h-[580px] rounded-xl border border-border bg-card overflow-hidden flex flex-col md:flex-row shadow-sm">
-      {/* ================= LEFT PANE (Conversations List, ~320px) ================= */}
+      {/* ================= LEFT PANE (Bot Leads / Conversations List, ~320px) ================= */}
       <aside
         className={cn(
           "w-full md:w-[320px] md:min-w-[320px] md:max-w-[320px] border-b md:border-b-0 md:border-r border-border flex flex-col h-full bg-card shrink-0",
-          selectedContactId ? "hidden md:flex" : "flex"
+          (activeTab === "leads" ? selectedLeadId : selectedContactId) ? "hidden md:flex" : "flex"
         )}
       >
+        {/* Tab Switcher: Bot Leads (default on /outreach) | Contacts (LinkedIn CRM) */}
+        <div className="p-2.5 border-b border-border bg-card/90">
+          <div
+            role="tablist"
+            aria-label="Outreach views"
+            className="grid grid-cols-2 gap-1 bg-muted/80 p-1 rounded-lg border border-border"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "leads"}
+              onClick={() => setActiveTab("leads")}
+              className={cn(
+                "px-2.5 py-1.5 text-[11px] font-semibold rounded-md transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                activeTab === "leads"
+                  ? "bg-background text-foreground shadow-xs font-bold"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Bot className="h-3.5 w-3.5 text-cyan-500 shrink-0" />
+              <span>Bot Leads</span>
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30">
+                {leadCounts.awaiting_approval ?? leads.filter((l) => l.state === "awaiting_approval").length}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "contacts"}
+              onClick={() => setActiveTab("contacts")}
+              className={cn(
+                "px-2.5 py-1.5 text-[11px] font-semibold rounded-md transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                activeTab === "contacts"
+                  ? "bg-background text-foreground shadow-xs font-bold"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <MessageSquare className="h-3.5 w-3.5 text-primary shrink-0" />
+              <span>Contacts</span>
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-muted text-muted-foreground border border-border/60">
+                {conversations.length}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {activeTab === "leads" ? (
+          <>
+            {/* Bot Leads Filter & Search Header */}
+            <div className="p-3 border-b border-border bg-card/60 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <select
+                  aria-label="Filter bot leads by state"
+                  value={leadStateFilter}
+                  onChange={(e) => handleLeadFilterChange(e.target.value)}
+                  disabled={isLoadingLeads}
+                  className="h-7 flex-1 px-2 text-xs rounded-md border border-input bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                >
+                  {LEAD_STATE_FILTERS.map((opt) => {
+                    const count =
+                      opt.value === "skipped"
+                        ? (leadCounts.skipped_duplicate || 0) +
+                          (leadCounts.skipped_low_score || 0) +
+                          (leadCounts.skipped_filtered || 0) +
+                          (leadCounts.skipped_do_not_contact || 0)
+                        : opt.value === "failed"
+                        ? (leadCounts.failed_draft || 0) + (leadCounts.failed_send || 0)
+                        : leadCounts[opt.value];
+                    return (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                        {typeof count === "number" ? ` (${count})` : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isLoadingLeads}
+                  onClick={() => void fetchLeadsByState(leadStateFilter)}
+                  className="h-7 px-2 text-xs border-border bg-background hover:bg-muted shrink-0"
+                  title="Reload bot leads list"
+                >
+                  <RotateCw className={cn("h-3 w-3", isLoadingLeads && "animate-spin")} />
+                </Button>
+              </div>
+
+              <div className="relative">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Search author, company, role..."
+                  value={leadSearchQuery}
+                  onChange={(e) => setLeadSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-muted/40 border border-input rounded-lg text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-all"
+                />
+              </div>
+            </div>
+
+            {/* Bot Leads List */}
+            <div className="flex-1 overflow-y-auto divide-y divide-border/40">
+              {isLoadingLeads && leads.length === 0 ? (
+                <div className="p-8 text-center text-muted-foreground space-y-2">
+                  <RotateCw className="h-6 w-6 mx-auto animate-spin opacity-60" />
+                  <p className="text-xs">Loading bot leads…</p>
+                </div>
+              ) : filteredLeads.length === 0 ? (
+                <div className="p-8 text-center text-muted-foreground space-y-1">
+                  <Bot className="h-8 w-8 mx-auto opacity-30 mb-2" />
+                  <p className="text-xs font-semibold text-foreground">No leads found.</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Try switching the state filter above to view all leads.
+                  </p>
+                </div>
+              ) : (
+                filteredLeads.map((lead) => {
+                  const isSelected = selectedLeadId === lead.id;
+                  const author = lead.author_name || "Unknown Author";
+                  const initials = getInitials(author);
+                  const relTime = formatRelativeTime(lead.updated_at);
+
+                  return (
+                    <div
+                      key={lead.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleSelectLead(lead)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          handleSelectLead(lead);
+                        }
+                      }}
+                      className={cn(
+                        "flex items-start gap-2.5 p-3 text-left transition-colors cursor-pointer border-l-2",
+                        isSelected
+                          ? "bg-muted/70 border-l-primary"
+                          : "border-l-transparent hover:bg-muted/30"
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          "w-9 h-9 rounded-full font-bold text-[11px] flex items-center justify-center shrink-0 border mt-0.5",
+                          isSelected
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-muted text-muted-foreground border-border/60"
+                        )}
+                      >
+                        {initials}
+                      </div>
+
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-semibold text-foreground truncate">
+                            {author}
+                          </span>
+                          {relTime && (
+                            <span className="text-[10px] text-muted-foreground font-mono shrink-0">
+                              {relTime}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="text-[11px] text-foreground/90 font-medium truncate">
+                          {lead.role_title || "Role unspecified"}
+                          {lead.company ? ` @ ${lead.company}` : ""}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          <span
+                            className={cn(
+                              "inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-semibold uppercase tracking-wider border",
+                              getLeadStateBadgeClass(lead.state)
+                            )}
+                          >
+                            {lead.state}
+                          </span>
+
+                          {typeof lead.score === "number" && (
+                            <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-mono font-semibold bg-cyan-500/10 text-cyan-600 dark:text-cyan-300 border border-cyan-500/25">
+                              Score {lead.score}
+                            </span>
+                          )}
+
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-mono uppercase bg-muted text-muted-foreground border border-border/60">
+                            {lead.source}
+                          </span>
+
+                          {lead.resume_path && (
+                            <span
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border border-emerald-500/25"
+                              title={lead.resume_path}
+                            >
+                              <FileText className="h-2.5 w-2.5" />
+                              Resume
+                            </span>
+                          )}
+
+                          {lead.post_url && (
+                            <a
+                              href={lead.post_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-medium bg-background hover:bg-muted text-primary border border-border/70 ml-auto"
+                              title={lead.post_url}
+                            >
+                              <span>Post</span>
+                              <ExternalLink className="h-2.5 w-2.5" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </>
+        ) : (
+          <>
         {/* Outreach Settings Controls Header on Left Pane */}
         <div className="p-3 border-b border-border bg-card space-y-2.5">
           {/* 1. Outreach Mode */}
@@ -1273,16 +1816,390 @@ export function OutreachInbox({
             })
           )}
         </div>
+          </>
+        )}
       </aside>
 
       {/* ================= RIGHT PANE (Thread & Composer) ================= */}
       <section
         className={cn(
           "flex-1 flex flex-col h-full bg-background min-w-0",
-          !selectedContactId ? "hidden md:flex" : "flex"
+          !(activeTab === "leads" ? selectedLeadId : selectedContactId)
+            ? "hidden md:flex"
+            : "flex"
         )}
       >
-        {!selectedContact ? (
+        {activeTab === "leads" ? (
+          !selectedLead ? (
+            <div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground space-y-2">
+              <Bot className="h-10 w-10 opacity-30" />
+              <p className="text-sm font-semibold text-foreground">
+                {leads.length === 0 ? "No leads match this filter." : "Select a bot lead"}
+              </p>
+              <p className="text-xs text-muted-foreground max-w-xs">
+                Choose a lead from the left pane to inspect its event timeline and review or edit the draft.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Lead Thread Header */}
+              <header className="min-h-14 py-2.5 px-4 border-b border-border bg-card/60 backdrop-blur-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedLeadId(null);
+                      setSelectedLead(null);
+                    }}
+                    className="md:hidden p-1.5 -ml-1 text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition-colors"
+                    title="Back to leads list"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h2 className="text-xs font-bold text-foreground truncate">
+                        {selectedLead.author_name || "Unknown Author"}
+                      </h2>
+                      <span
+                        className={cn(
+                          "text-[10px] px-2 py-0.2 rounded-full font-semibold uppercase tracking-wider border shrink-0",
+                          getLeadStateBadgeClass(selectedLead.state)
+                        )}
+                      >
+                        {selectedLead.state}
+                      </span>
+                      {typeof selectedLead.score === "number" && (
+                        <span className="text-[10px] px-2 py-0.2 rounded-full font-mono font-semibold bg-cyan-500/10 text-cyan-600 dark:text-cyan-300 border border-cyan-500/25 shrink-0">
+                          Score {selectedLead.score}
+                        </span>
+                      )}
+                      <span className="text-[10px] px-1.5 py-0.2 rounded font-mono uppercase bg-muted text-muted-foreground border border-border/60 shrink-0">
+                        {selectedLead.source}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {selectedLead.role_title || "Role unspecified"}
+                      {selectedLead.company ? ` • ${selectedLead.company}` : ""}
+                      {selectedLead.location ? ` • ${selectedLead.location}` : ""}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {selectedLead.resume_path && (
+                    <span
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 text-[11px] font-medium"
+                      title={selectedLead.resume_path}
+                    >
+                      <FileText className="h-3.5 w-3.5 shrink-0" />
+                      <span className="max-w-[140px] truncate">
+                        {selectedLead.resume_path.split("/").pop() || "Resume"}
+                      </span>
+                    </span>
+                  )}
+
+                  {selectedLead.author_profile_url && (
+                    <a
+                      href={selectedLead.author_profile_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-background text-[11px] font-medium text-foreground hover:bg-muted transition-colors"
+                    >
+                      <User className="h-3.5 w-3.5 text-sky-500" />
+                      <span className="hidden sm:inline">Author</span>
+                      <ExternalLink className="h-3 w-3 opacity-60" />
+                    </a>
+                  )}
+
+                  {selectedLead.post_url && (
+                    <a
+                      href={selectedLead.post_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-background text-[11px] font-medium text-foreground hover:bg-muted transition-colors"
+                    >
+                      <Globe className="h-3.5 w-3.5 text-cyan-500" />
+                      <span>Post URL</span>
+                      <ExternalLink className="h-3 w-3 opacity-60" />
+                    </a>
+                  )}
+                </div>
+              </header>
+
+              {/* Lead Context Strip */}
+              {(selectedLead.author_headline ||
+                selectedLead.author_email ||
+                selectedLead.post_text ||
+                selectedLead.resume_note) && (
+                <div className="px-4 py-2 border-b border-border/60 bg-muted/20 text-[11px] space-y-1 shrink-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-3 text-muted-foreground min-w-0">
+                      {selectedLead.author_headline && (
+                        <span className="truncate max-w-md" title={selectedLead.author_headline}>
+                          {selectedLead.author_headline}
+                        </span>
+                      )}
+                      {selectedLead.author_email && (
+                        <span className="inline-flex items-center gap-1 font-mono text-foreground/80">
+                          <Mail className="h-3 w-3 text-primary" />
+                          {selectedLead.author_email}
+                        </span>
+                      )}
+                    </div>
+                    {selectedLead.post_text && (
+                      <button
+                        type="button"
+                        onClick={() => setShowFullPostText((v) => !v)}
+                        className="text-[11px] font-medium text-primary hover:underline flex items-center gap-0.5 cursor-pointer shrink-0"
+                      >
+                        <span>{showFullPostText ? "Hide post" : "View post"}</span>
+                        {showFullPostText ? (
+                          <ChevronUp className="h-3 w-3" />
+                        ) : (
+                          <ChevronDown className="h-3 w-3" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  {selectedLead.resume_note && (
+                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                      Resume: {selectedLead.resume_note}
+                    </p>
+                  )}
+
+                  {showFullPostText && selectedLead.post_text && (
+                    <div className="mt-1.5 p-2.5 rounded-lg border border-border/70 bg-background/80 text-xs text-foreground/90 whitespace-pre-wrap max-h-48 overflow-y-auto leading-relaxed">
+                      {selectedLead.post_text}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Lead Events Timeline */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3">
+                {isLoadingLeadEvents && leadTimelineItems.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground space-y-2">
+                    <RotateCw className="h-6 w-6 animate-spin opacity-60" />
+                    <p className="text-xs font-medium">Loading lead timeline…</p>
+                  </div>
+                ) : leadTimelineItems.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground space-y-1">
+                    <Bot className="h-8 w-8 opacity-30 mb-1" />
+                    <p className="text-sm font-semibold text-foreground">No events yet.</p>
+                    <p className="text-xs text-muted-foreground/80 max-w-xs">
+                      Events from outreach_lead_events will appear here.
+                    </p>
+                  </div>
+                ) : (
+                  leadTimelineItems.map((item) => {
+                    if (item.kind === "state_change") {
+                      return (
+                        <div key={item.id} className="flex flex-col items-center py-0.5 space-y-0.5">
+                          <span className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium bg-muted/60 text-muted-foreground border border-border/60 shadow-2xs text-center">
+                            <span className="font-mono text-[10px] uppercase tracking-wider text-foreground/80">
+                              {item.from_state ? `${item.from_state} → ${item.to_state}` : item.to_state}
+                            </span>
+                            {item.note && (
+                              <span className="text-muted-foreground">• {item.note}</span>
+                            )}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground font-mono">
+                            {formatDateTime(item.created_at)}
+                          </span>
+                        </div>
+                      );
+                    }
+
+                    const isOwner = item.alignment === "right";
+                    return (
+                      <div
+                        key={item.id}
+                        className={cn(
+                          "flex flex-col space-y-1",
+                          isOwner ? "items-end" : "items-start"
+                        )}
+                      >
+                        <div className="flex items-center gap-1.5 px-1 text-[10px] text-muted-foreground font-mono">
+                          <span className="uppercase font-semibold">{item.actor}</span>
+                          <span>•</span>
+                          <span>{item.event_type}</span>
+                          {item.from_state && item.to_state && item.from_state !== item.to_state && (
+                            <span className="px-1.5 py-0.2 rounded bg-muted border border-border/60 text-[9px]">
+                              {item.from_state} → {item.to_state}
+                            </span>
+                          )}
+                        </div>
+
+                        <div
+                          className={cn(
+                            "px-4 py-2.5 max-w-[82%] sm:max-w-[75%] text-xs leading-relaxed whitespace-pre-wrap rounded-2xl shadow-xs",
+                            isOwner
+                              ? "rounded-tr-xs bg-primary text-primary-foreground"
+                              : "rounded-tl-xs bg-muted text-foreground border border-border/50"
+                          )}
+                        >
+                          {item.text}
+                        </div>
+
+                        <span className="text-[10px] text-muted-foreground font-mono px-1">
+                          {formatDateTime(item.created_at)}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Lead Draft Composer */}
+              <div className="p-3 sm:p-4 border-t border-border bg-card/80 space-y-2 shrink-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-semibold text-foreground flex items-center gap-1.5">
+                      <Bot className="h-3.5 w-3.5 text-primary shrink-0" />
+                      <span>
+                        Lead Draft ({selectedLead.draft_channel || "message"})
+                      </span>
+                    </span>
+                    {selectedLead.draft_subject && (
+                      <span
+                        className="px-2 py-0.5 rounded bg-muted text-foreground/80 border border-border/60 text-[10px] truncate max-w-[260px]"
+                        title={`Subject: ${selectedLead.draft_subject}`}
+                      >
+                        Subject: {selectedLead.draft_subject}
+                      </span>
+                    )}
+                  </div>
+
+                  <span className="font-mono text-[10px]">
+                    {leadComposerText.length} characters
+                  </span>
+                </div>
+
+                <textarea
+                  ref={leadTextareaRef}
+                  value={leadComposerText}
+                  onChange={(e) => {
+                    setLeadComposerText(e.target.value);
+                    leadComposerTextRef.current = e.target.value;
+                    if (leadSuccessFeedback) setLeadSuccessFeedback(null);
+                  }}
+                  rows={3}
+                  disabled={isSavingLeadDraft || isTransitioningLead}
+                  placeholder="Edit outreach draft for this lead..."
+                  className="w-full resize-y p-2.5 text-xs rounded-lg border border-input bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-ring transition-all disabled:opacity-70"
+                />
+
+                {selectedLead.resume_path && (
+                  <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-border/80 bg-muted/40 text-xs text-foreground/90 w-fit max-w-full">
+                    <FileText className="h-4 w-4 text-emerald-500 shrink-0" />
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border border-emerald-500/20 shrink-0">
+                      Resume
+                    </span>
+                    <span
+                      className="font-medium text-xs truncate max-w-[240px] sm:max-w-sm"
+                      title={selectedLead.resume_path}
+                    >
+                      {selectedLead.resume_path.split("/").pop()}
+                    </span>
+                  </div>
+                )}
+
+                {leadErrorFeedback && (
+                  <div className="flex items-center gap-1.5 text-xs text-rose-600 bg-rose-500/10 border border-rose-500/20 p-2 rounded-lg">
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                    <span>{leadErrorFeedback}</span>
+                  </div>
+                )}
+
+                {leadSuccessFeedback && (
+                  <div className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 p-2 rounded-lg">
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                    <span>{leadSuccessFeedback}</span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] text-muted-foreground">
+                    Actions call <code className="font-mono text-[10px]">jobbot.outreach_lead_transition</code> as <code className="font-mono text-[10px]">owner</code>.
+                  </span>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isSavingLeadDraft || isTransitioningLead}
+                      onClick={handleSaveLeadDraft}
+                      className="h-7 text-xs font-medium gap-1 px-3 border-border text-foreground hover:bg-muted cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      {isSavingLeadDraft ? (
+                        <RotateCw className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Save className="h-3 w-3" />
+                      )}
+                      <span>Save</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={
+                        isSavingLeadDraft ||
+                        isTransitioningLead ||
+                        !canTransitionLead(selectedLead.state, "approved")
+                      }
+                      onClick={() => handleTransitionLead("approved")}
+                      className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium gap-1 px-3 shadow-xs cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      {isTransitioningLead ? (
+                        <RotateCw className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Check className="h-3 w-3" />
+                      )}
+                      <span>Approve</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={
+                        isSavingLeadDraft ||
+                        isTransitioningLead ||
+                        !canTransitionLead(selectedLead.state, "rejected")
+                      }
+                      onClick={() => handleTransitionLead("rejected")}
+                      className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/20 font-medium gap-1 px-3 border-border cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <X className="h-3 w-3" />
+                      <span>Reject</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={
+                        isSavingLeadDraft ||
+                        isTransitioningLead ||
+                        !canTransitionLead(selectedLead.state, "drafting")
+                      }
+                      onClick={() => handleTransitionLead("drafting")}
+                      className="h-7 text-xs font-medium gap-1 px-3 border-border text-foreground hover:bg-muted cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <Sparkles className="h-3 w-3 text-amber-500" />
+                      <span>Redraft</span>
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </>
+          )
+        ) : !selectedContact ? (
           <div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground space-y-2">
             <MessageSquare className="h-10 w-10 opacity-30" />
             <p className="text-sm font-semibold text-foreground">

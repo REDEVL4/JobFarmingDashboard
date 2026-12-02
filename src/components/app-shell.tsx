@@ -37,7 +37,7 @@ const NAVIGATION: NavItem[] = [
   { name: "Executive Dashboard", shortName: "Dashboard", href: "/", icon: LayoutDashboard },
   { name: "Applications Tracker", shortName: "Applications", href: "/applications", icon: Briefcase },
   { name: "Gmail Monitoring", shortName: "Gmail", href: "/monitoring", icon: MailCheck },
-  { name: "LinkedIn CRM", shortName: "LinkedIn", href: "/outreach", icon: Users },
+  { name: "Outreach", shortName: "Outreach", href: "/outreach", icon: Users },
   { name: "MCP & Diagnostics", shortName: "Diagnostics", href: "/diagnostics", icon: Cpu },
   { name: "OAuth Consent", shortName: "OAuth", href: "/oauth/consent", icon: KeyRound },
 ];

@@ -1,4 +1,9 @@
-import type { OutreachInteraction, OutreachProposal } from "@/types/dashboard";
+import type {
+  OutreachInteraction,
+  OutreachProposal,
+  OutreachLead,
+  OutreachLeadEvent,
+} from "@/types/dashboard";
 
 /**
  * Determines whether an interaction has been marked deleted or edited.
@@ -385,20 +390,208 @@ export function matchProposalToInteraction(
   return null;
 }
 
+export interface LeadTimelineItem {
+  id: string;
+  eventId: number | string;
+  kind: "state_change" | "message";
+  alignment: "left" | "right" | "center";
+  actor: string;
+  event_type: string;
+  from_state?: string | null;
+  to_state?: string | null;
+  text: string;
+  note?: string | null;
+  payload: Record<string, any>;
+  created_at: string;
+}
+
 /**
- * Builds the timeline for display in the LinkedIn CRM message list:
- * 1. Hides deletion note rows (event_type = 'note' & message_summary = 'deleted_on_linkedin', or external_key starts with 'deleted|').
- * 2. Matches proposals where state = 'sent' & error = 'deleted_on_linkedin' to their original message_sent row
- *    by contact_id + sent time + text (or by action_id).
- * 3. In that message's existing timeline position: hides original text, shows collapsed "Message deleted" tag with
- *    the original timestamp, expanding on click.
- * 4. Leaves all other messages unchanged without adding new rows.
+ * Shared timeline alignment helper for both CRM messages and Bot Lead events.
+ * Owner / outbound items align right; bot / system / sender / inbound items align left.
+ */
+export function getTimelineAlignment(
+  actorOrDirection: string | null | undefined
+): "left" | "right" {
+  const norm = (actorOrDirection || "").toLowerCase().trim();
+  if (norm === "owner" || norm === "outbound") {
+    return "right";
+  }
+  return "left";
+}
+
+/**
+ * Normalizes and sorts outreach_lead_events (created_at ASC, id ASC) into
+ * timeline items:
+ * - event_type = 'state_change' -> compact status pill items
+ * - actor = 'owner' -> right-aligned bubbles
+ * - actor = 'bot' | 'system' | 'sender' -> left-aligned bubbles
+ */
+export function buildLeadEventTimeline(
+  events: OutreachLeadEvent[] | null | undefined
+): LeadTimelineItem[] {
+  if (!events || events.length === 0) return [];
+
+  const sorted = [...events].sort((a, b) => {
+    const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
+    const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
+    if (timeA !== timeB) return timeA - timeB;
+    const numA = Number(a.id);
+    const numB = Number(b.id);
+    if (!Number.isNaN(numA) && !Number.isNaN(numB)) {
+      return numA - numB;
+    }
+    return String(a.id).localeCompare(String(b.id));
+  });
+
+  return sorted.map((ev) => {
+    const actor = (ev.actor || "bot").toLowerCase().trim();
+    const eventType = (ev.event_type || "state_change").toLowerCase().trim();
+    const payload = (ev.payload && typeof ev.payload === "object" ? ev.payload : {}) as Record<string, any>;
+
+    if (eventType === "state_change") {
+      const transitionLabel =
+        ev.from_state && ev.to_state && ev.from_state !== ev.to_state
+          ? `${ev.from_state} -> ${ev.to_state}`
+          : ev.to_state || ev.from_state || "state_change";
+
+      return {
+        id: `lead-event-${ev.id}`,
+        eventId: ev.id,
+        kind: "state_change",
+        alignment: "center",
+        actor,
+        event_type: eventType,
+        from_state: ev.from_state || null,
+        to_state: ev.to_state || null,
+        text: ev.note ? `${transitionLabel}: ${ev.note}` : transitionLabel,
+        note: ev.note || null,
+        payload,
+        created_at: ev.created_at,
+      };
+    }
+
+    const editedBody =
+      eventType === "draft_edited" && typeof payload.approved_text === "string"
+        ? payload.approved_text
+        : null;
+    const fallbackTransition =
+      ev.from_state && ev.to_state && ev.from_state !== ev.to_state
+        ? `${ev.from_state} -> ${ev.to_state}`
+        : ev.to_state || eventType;
+
+    return {
+      id: `lead-event-${ev.id}`,
+      eventId: ev.id,
+      kind: "message",
+      alignment: getTimelineAlignment(actor),
+      actor,
+      event_type: eventType,
+      from_state: ev.from_state || null,
+      to_state: ev.to_state || null,
+      text: editedBody || ev.note || fallbackTransition,
+      note: ev.note || null,
+      payload,
+      created_at: ev.created_at,
+    };
+  });
+}
+
+/**
+ * Returns the editable draft text for an outreach lead, preferring owner-approved edits.
+ */
+export function getLeadDraftText(lead: Partial<OutreachLead> | null | undefined): string {
+  if (!lead) return "";
+  if (typeof lead.approved_text === "string" && lead.approved_text.length > 0) {
+    return lead.approved_text;
+  }
+  return lead.draft_text || "";
+}
+
+/**
+ * Mirrors jobbot.outreach_lead_transition transition matrix for UI button enabling.
+ */
+export function canTransitionLead(
+  currentState: string | null | undefined,
+  toState: string
+): boolean {
+  const cur = (currentState || "").toLowerCase().trim();
+  const target = (toState || "").toLowerCase().trim();
+  if (!cur || !target) return false;
+  if (cur === target || target === "closed") return true;
+
+  const allowed: Record<string, string[]> = {
+    discovered: ["filtered", "scored", "skipped_filtered", "skipped_duplicate", "skipped_do_not_contact"],
+    filtered: ["scored", "skipped_filtered", "skipped_duplicate", "skipped_do_not_contact", "skipped_low_score"],
+    scored: ["queued", "skipped_low_score", "skipped_duplicate", "skipped_do_not_contact", "skipped_filtered"],
+    queued: ["drafting", "skipped_duplicate", "skipped_do_not_contact"],
+    drafting: ["awaiting_approval", "failed_draft"],
+    failed_draft: ["drafting"],
+    awaiting_approval: ["approved", "rejected", "drafting"],
+    approved: ["sending", "awaiting_approval", "rejected"],
+    sending: ["sent", "failed_send"],
+    failed_send: ["approved", "sending"],
+  };
+
+  return (allowed[cur] || []).includes(target);
+}
+
+export const LEAD_STATE_FILTERS: Array<{ value: string; label: string }> = [
+  { value: "awaiting_approval", label: "Awaiting Approval" },
+  { value: "approved", label: "Approved" },
+  { value: "drafting", label: "Drafting" },
+  { value: "sent", label: "Sent" },
+  { value: "rejected", label: "Rejected" },
+  { value: "failed", label: "Failed" },
+  { value: "skipped", label: "Skipped" },
+  { value: "all", label: "All States" },
+];
+
+export function getLeadStateBadgeClass(state: string | null | undefined): string {
+  const s = (state || "").toLowerCase().trim();
+  if (s === "awaiting_approval") {
+    return "bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30";
+  }
+  if (s === "approved" || s === "sent" || s === "sending") {
+    return "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30";
+  }
+  if (s === "drafting" || s === "queued" || s === "scored") {
+    return "bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30";
+  }
+  if (s === "rejected" || s === "failed_draft" || s === "failed_send") {
+    return "bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/30";
+  }
+  return "bg-muted text-muted-foreground border-border/60";
+}
+
+/**
+ * Builds the timeline for display in the Outreach message list.
+ * - For LinkedIn CRM interactions + proposals: returns OutreachInteraction[] with deleted markers collapsed.
+ * - For Outreach Bot lead_events ({ mode: "lead" }): returns LeadTimelineItem[] with state_change pills and actor alignment.
  */
 export function buildOutreachTimeline(
   interactions: OutreachInteraction[],
-  proposals: OutreachProposal[] = []
-): OutreachInteraction[] {
-  if (!interactions || interactions.length === 0) return [];
+  proposals?: OutreachProposal[]
+): OutreachInteraction[];
+export function buildOutreachTimeline(
+  events: OutreachLeadEvent[],
+  options: { mode: "lead" }
+): LeadTimelineItem[];
+export function buildOutreachTimeline(
+  items: OutreachInteraction[] | OutreachLeadEvent[],
+  secondArg: OutreachProposal[] | { mode: "lead" } = []
+): OutreachInteraction[] | LeadTimelineItem[] {
+  if (
+    secondArg &&
+    !Array.isArray(secondArg) &&
+    typeof secondArg === "object" &&
+    secondArg.mode === "lead"
+  ) {
+    return buildLeadEventTimeline(items as OutreachLeadEvent[]);
+  }
+
+  const interactions = (items || []) as OutreachInteraction[];
+  const proposals = (Array.isArray(secondArg) ? secondArg : []) as OutreachProposal[];
+  if (interactions.length === 0) return [];
 
   // Step 1: Identify deletion marker notes and collect any explicit targets
   const deletionNotes = interactions.filter(isDeletionMarkerNote);

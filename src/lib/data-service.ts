@@ -9,6 +9,8 @@ import type {
   OutreachInteraction,
   OutreachConversationItem,
   OutreachSettings,
+  OutreachLead,
+  OutreachLeadEvent,
   DataResult,
 } from "@/types/dashboard";
 import type {
@@ -1471,5 +1473,371 @@ export async function setAutoAcceptConnections(
   } catch (err: any) {
     console.error("[setAutoAcceptConnections] exception:", err);
     return { success: false, error: err?.message || "Failed to set auto-accept connections" };
+  }
+}
+
+/**
+ * Fetches Outreach Bot leads from public.jf_outreach_bot_leads_list (backed by jobbot.outreach_leads_list).
+ * Default filter: state = 'awaiting_approval', sorted by updated_at DESC.
+ */
+export async function fetchOutreachLeads(
+  stateFilter: string = "awaiting_approval"
+): Promise<DataResult<OutreachLead[]>> {
+  try {
+    const auth = await getAuthenticatedOwner();
+    if (!auth.success) {
+      return {
+        data: [],
+        status: auth.reason === "unauthenticated" ? "unauthenticated" : "permission_denied",
+        error: auth.error,
+      };
+    }
+
+    let query = auth.client
+      .from("jf_outreach_bot_leads_list")
+      .select("*")
+      .order("updated_at", { ascending: false });
+
+    const normalizedFilter = (stateFilter || "").trim();
+    if (normalizedFilter && normalizedFilter !== "all") {
+      if (normalizedFilter === "skipped") {
+        query = query.in("state", [
+          "skipped_duplicate",
+          "skipped_low_score",
+          "skipped_filtered",
+          "skipped_do_not_contact",
+        ]);
+      } else if (normalizedFilter === "failed") {
+        query = query.in("state", ["failed_draft", "failed_send"]);
+      } else {
+        query = query.eq("state", normalizedFilter);
+      }
+    }
+
+    const { data, error } = await query;
+
+    if (error) {
+      console.error("[fetchOutreachLeads] query error:", error);
+      return {
+        data: [],
+        status: error.code === "42501" ? "permission_denied" : "connection_error",
+        error: error.message,
+      };
+    }
+
+    const rows = (data || []) as OutreachLead[];
+    return {
+      data: rows,
+      status: rows.length === 0 ? "empty" : "success",
+      error: null,
+    };
+  } catch (err: any) {
+    console.error("[fetchOutreachLeads] exception:", err);
+    return {
+      data: [],
+      status: "connection_error",
+      error: err?.message || "Failed to load outreach leads",
+    };
+  }
+}
+
+/**
+ * Fetches lightweight state counts from jobbot.outreach_leads_list for filter tabs and KPI badges.
+ */
+export async function fetchOutreachLeadCounts(): Promise<DataResult<Record<string, number>>> {
+  try {
+    const auth = await getAuthenticatedOwner();
+    if (!auth.success) {
+      return {
+        data: {},
+        status: auth.reason === "unauthenticated" ? "unauthenticated" : "permission_denied",
+        error: auth.error,
+      };
+    }
+
+    const { data, error } = await auth.client
+      .from("jf_outreach_bot_leads_list")
+      .select("state");
+
+    if (error) {
+      return {
+        data: {},
+        status: error.code === "42501" ? "permission_denied" : "connection_error",
+        error: error.message,
+      };
+    }
+
+    const counts: Record<string, number> = { all: 0 };
+    for (const row of data || []) {
+      const s = (row as any).state || "unknown";
+      counts.all = (counts.all || 0) + 1;
+      counts[s] = (counts[s] || 0) + 1;
+    }
+
+    return { data: counts, status: "success", error: null };
+  } catch (err: any) {
+    return {
+      data: {},
+      status: "connection_error",
+      error: err?.message || "Failed to count outreach leads",
+    };
+  }
+}
+
+/**
+ * Fetches a single Outreach Bot lead row by ID from jf_outreach_bot_leads_list.
+ */
+export async function fetchOutreachLeadById(
+  leadId: string
+): Promise<DataResult<OutreachLead | null>> {
+  try {
+    const auth = await getAuthenticatedOwner();
+    if (!auth.success) {
+      return {
+        data: null,
+        status: auth.reason === "unauthenticated" ? "unauthenticated" : "permission_denied",
+        error: auth.error,
+      };
+    }
+
+    const { data, error } = await auth.client
+      .from("jf_outreach_bot_leads_list")
+      .select("*")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (error) {
+      return {
+        data: null,
+        status: error.code === "42501" ? "permission_denied" : "connection_error",
+        error: error.message,
+      };
+    }
+
+    return {
+      data: (data as OutreachLead) || null,
+      status: data ? "success" : "empty",
+      error: null,
+    };
+  } catch (err: any) {
+    return {
+      data: null,
+      status: "connection_error",
+      error: err?.message || "Failed to fetch outreach lead",
+    };
+  }
+}
+
+/**
+ * Fetches timeline events for an Outreach Bot lead ordered by created_at ASC, id ASC.
+ */
+export async function fetchOutreachLeadEvents(
+  leadId: string
+): Promise<DataResult<OutreachLeadEvent[]>> {
+  try {
+    const auth = await getAuthenticatedOwner();
+    if (!auth.success) {
+      return {
+        data: [],
+        status: auth.reason === "unauthenticated" ? "unauthenticated" : "permission_denied",
+        error: auth.error,
+      };
+    }
+
+    const { data, error } = await auth.client
+      .from("jf_outreach_lead_events")
+      .select("*")
+      .eq("lead_id", leadId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+
+    if (error) {
+      console.error("[fetchOutreachLeadEvents] query error:", error);
+      return {
+        data: [],
+        status: error.code === "42501" ? "permission_denied" : "connection_error",
+        error: error.message,
+      };
+    }
+
+    const events = (data || []) as OutreachLeadEvent[];
+    return {
+      data: events,
+      status: events.length === 0 ? "empty" : "success",
+      error: null,
+    };
+  } catch (err: any) {
+    console.error("[fetchOutreachLeadEvents] exception:", err);
+    return {
+      data: [],
+      status: "connection_error",
+      error: err?.message || "Failed to load lead events",
+    };
+  }
+}
+
+/**
+ * Saves edited draft text to jobbot.outreach_leads.approved_text and logs a 'draft_edited'
+ * event in jobbot.outreach_lead_events with actor = 'owner'.
+ */
+export async function saveOutreachLeadDraft(
+  leadId: string,
+  approvedText: string
+): Promise<{ success: boolean; lead?: OutreachLead; event?: OutreachLeadEvent; error?: string }> {
+  try {
+    const auth = await getAuthenticatedOwner();
+    if (!auth.success) {
+      return { success: false, error: auth.error };
+    }
+
+    const { data: updatedLeadRow, error: updateError } = await auth.client
+      .from("jf_outreach_bot_leads")
+      .update({ approved_text: approvedText })
+      .eq("id", leadId)
+      .select("*")
+      .maybeSingle();
+
+    if (updateError || !updatedLeadRow) {
+      return {
+        success: false,
+        error: updateError?.message || "Lead not found or update denied.",
+      };
+    }
+
+    const { data: insertedEvent, error: eventError } = await auth.client
+      .from("jf_outreach_lead_events")
+      .insert({
+        owner_id: auth.user.id,
+        lead_id: leadId,
+        run_id: (updatedLeadRow as any).run_id || null,
+        actor: "owner",
+        event_type: "draft_edited",
+        from_state: (updatedLeadRow as any).state || null,
+        to_state: (updatedLeadRow as any).state || null,
+        note: `Owner edited draft (${approvedText.length} chars)`,
+        payload: { approved_text: approvedText },
+      })
+      .select("*")
+      .maybeSingle();
+
+    if (eventError) {
+      return {
+        success: false,
+        error: eventError.message,
+      };
+    }
+
+    const refreshed = await fetchOutreachLeadById(leadId);
+    return {
+      success: true,
+      lead: refreshed.data || (updatedLeadRow as OutreachLead),
+      event: (insertedEvent as OutreachLeadEvent) || undefined,
+    };
+  } catch (err: any) {
+    console.error("[saveOutreachLeadDraft] exception:", err);
+    return { success: false, error: err?.message || "Failed to save draft" };
+  }
+}
+
+/**
+ * Transitions an Outreach Bot lead by calling jobbot.outreach_lead_transition (exposed via public.outreach_lead_transition)
+ * with p_actor = 'owner'. Optionally persists approved_text before approval.
+ */
+export async function transitionOutreachLead(params: {
+  leadId: string;
+  toState: string;
+  eventType?: string;
+  note?: string | null;
+  payload?: Record<string, any>;
+  runId?: string | null;
+  approvedText?: string;
+}): Promise<{
+  success: boolean;
+  lead?: OutreachLead;
+  event?: OutreachLeadEvent;
+  events?: OutreachLeadEvent[];
+  error?: string;
+}> {
+  try {
+    const auth = await getAuthenticatedOwner();
+    if (!auth.success) {
+      return { success: false, error: auth.error };
+    }
+
+    const { leadId, toState, eventType = "state_change", note = null, payload = {}, runId = null, approvedText } = params;
+
+    // Fetch current lead before transitioning
+    const currentRes = await fetchOutreachLeadById(leadId);
+    if (!currentRes.data) {
+      return { success: false, error: currentRes.error || "Lead not found." };
+    }
+    const currentLead = currentRes.data;
+
+    // Persist edited/approved text when approving or saving alongside transition
+    if (typeof approvedText === "string") {
+      const existingApproved = currentLead.approved_text ?? null;
+      const existingBase = existingApproved ?? currentLead.draft_text ?? "";
+      const textEdited = approvedText !== existingBase;
+      const needsApprovedWrite =
+        textEdited || (toState === "approved" && existingApproved !== approvedText && approvedText.trim().length > 0);
+
+      if (needsApprovedWrite) {
+        const { error: textErr } = await auth.client
+          .from("jf_outreach_bot_leads")
+          .update({ approved_text: approvedText })
+          .eq("id", leadId);
+
+        if (textErr) {
+          return { success: false, error: textErr.message };
+        }
+
+        if (textEdited) {
+          await auth.client.from("jf_outreach_lead_events").insert({
+            owner_id: auth.user.id,
+            lead_id: leadId,
+            run_id: currentLead.run_id || null,
+            actor: "owner",
+            event_type: "draft_edited",
+            from_state: currentLead.state,
+            to_state: currentLead.state,
+            note: `Owner edited draft (${approvedText.length} chars)`,
+            payload: { approved_text: approvedText },
+          });
+        }
+      }
+    }
+
+    const { error: rpcError } = await auth.client.rpc("outreach_lead_transition", {
+      p_lead_id: leadId,
+      p_to_state: toState,
+      p_event_type: eventType,
+      p_note: note,
+      p_payload: payload,
+      p_actor: "owner",
+      p_run_id: runId ?? currentLead.run_id ?? null,
+    });
+
+    if (rpcError) {
+      console.error("[transitionOutreachLead] RPC error:", rpcError);
+      return { success: false, error: rpcError.message };
+    }
+
+    const [updatedLeadRes, eventsRes] = await Promise.all([
+      fetchOutreachLeadById(leadId),
+      fetchOutreachLeadEvents(leadId),
+    ]);
+
+    const events = eventsRes.data || [];
+    const latestEvent = events.length > 0 ? events[events.length - 1] : undefined;
+
+    return {
+      success: true,
+      lead: updatedLeadRes.data || undefined,
+      event: latestEvent,
+      events,
+    };
+  } catch (err: any) {
+    console.error("[transitionOutreachLead] exception:", err);
+    return { success: false, error: err?.message || "Failed to transition lead" };
   }
 }

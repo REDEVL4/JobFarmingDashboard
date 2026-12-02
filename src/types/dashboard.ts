@@ -1,7 +1,23 @@
-import type { DbApplication, DbJob, DbEmailEvent, DbOutreachContact, DbOutreachProposal, DbOutreachInteraction } from "./database";
+import type {
+  DbApplication,
+  DbJob,
+  DbEmailEvent,
+  DbOutreachContact,
+  DbOutreachProposal,
+  DbOutreachInteraction,
+  DbOutreachLead,
+  DbOutreachLeadEvent,
+  DbOutreachRun,
+  OutreachLeadState,
+} from "./database";
 
 export type OutreachProposal = DbOutreachProposal;
 export type OutreachInteraction = DbOutreachInteraction;
+export type OutreachLead = DbOutreachLead;
+export type OutreachLeadListItem = DbOutreachLead;
+export type OutreachLeadEvent = DbOutreachLeadEvent;
+export type OutreachRun = DbOutreachRun;
+export type { OutreachLeadState };
 
 export interface OutreachSettings {
   outreach_mode: "review" | "auto";

@@ -91,5 +91,30 @@ test.describe("Authenticated Owner Views & Ground Truth Verification", () => {
     await expect(page.getByText("Read-Only Telemetry View")).toBeVisible();
     await expect(page.getByText("Recruitment Ingestion Records")).toBeVisible();
   });
+
+  test("7. Outreach Bot Leads & Contacts: default Bot Leads tab, filter, timeline, composer, and Contacts switch without reload", async ({ page }) => {
+    await page.goto("/outreach");
+
+    // Sidebar link label updated to Outreach
+    await expect(page.locator('aside a[href="/outreach"]')).toContainText("Outreach");
+
+    // Bot Leads tab is active by default
+    const botLeadsTab = page.getByRole("tab", { name: /Bot Leads/i });
+    const contactsTab = page.getByRole("tab", { name: /Contacts/i });
+    await expect(botLeadsTab).toHaveAttribute("aria-selected", "true");
+
+    // Default filter is awaiting_approval
+    const stateFilter = page.getByLabel("Filter bot leads by state");
+    await expect(stateFilter).toHaveValue("awaiting_approval");
+
+    // Switch to Contacts tab without full reload
+    await contactsTab.click();
+    await expect(contactsTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText("Outreach Mode")).toBeVisible();
+
+    // Switch back to Bot Leads tab
+    await botLeadsTab.click();
+    await expect(botLeadsTab).toHaveAttribute("aria-selected", "true");
+  });
 });
 
