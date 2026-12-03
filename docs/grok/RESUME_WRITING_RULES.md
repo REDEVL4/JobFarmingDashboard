@@ -20,6 +20,7 @@ Do not send a resume or a message until the owner reviews it.
 - Data engineering: Python, SQL, Spark, cloud pipelines. Hadoop, HDFS, and Hive only if that job asks and a bullet shows the work.
 - Applied AI: LLMs, inference, RAG, and the engineering around them.
 - Research-heavy ML or AI: the paper, the method, and the measured result first. Research is not its own resume type.
+- Python: Python, FastAPI, and SQL. FastAPI is project work, but the owner locked it into the Python summary stack on 2026-12-03.
 
 ### Sentence two proof
 
@@ -28,12 +29,19 @@ Do not send a resume or a message until the owner reviews it.
 - Data engineering: a pipeline or SQL result, then pipelines that move and reconcile large data.
 - Applied AI: an inference result, such as the gateway latency drop, then serving, not a prompt demo.
 - Research-heavy: the 10% to 71% result is in sentence one. Sentence two is the method plus the production engineering he adds.
+- Python: the 45% SQL cut is TCS. The 10M+ volume and the 2-hour to 45-minute recovery are Hexagon. Say diagnostic tooling. Do not write a Python monitoring or anomaly-detection system, and do not name .NET in a Python summary.
 
 ### Locked ML summary
 
 Use this exact text for ML resumes:
 
 Machine learning engineer with 3 years building data-intensive applications and computer vision models in Python, PyTorch, scikit-learn, and CNN architectures. Co-authored ACM ICICT 2026 research where adversarial training raised attacked ResNet-50 accuracy from about 10% to 71% on medical X-ray classification, and brings production engineering, APIs, SQL, and Azure pipelines, to models that have to run outside a notebook.
+
+### Locked Python summary
+
+Use this exact text for Python resumes. Locked 2026-12-03, 1:17 PM CT:
+
+Python Developer with 3 years of software engineering experience building backend services and REST API integrations in Python, FastAPI, and SQL. Reduced SQL query latency by 45% through indexing and execution-plan tuning at TCS, and supported Hexagon integrations processing 10M+ monthly transactions, where diagnostic tooling cut mean time to recovery from 2 hours to 45 minutes, bringing reliable, scalable backend systems and data workflows.
 
 ## Experience bullets
 
