@@ -6,76 +6,97 @@ Do not send a resume or a message until the owner reviews it.
 
 ## Summary
 
-Locked 2026-12-03, 1:27 PM CT. Use these rules for every new summary.
+Locked 2026-12-03, 1:39 PM CT. These replace the earlier two-sentence formula and the locked identical Python and ML summary text. Each role gets its own summary.
 
-### Structure
+### 1. Distinct professional identity
 
-- Two sentences. No third sentence.
-- Sentence 1: Professional identity + relevant experience + strongest technical capabilities + systems or solutions built.
-- Sentence 2: Strongest measurable engineering achievements + scale + resulting performance, reliability, or business improvement.
+- Start with the exact target job title or a closely aligned identity.
+- State the relevant years. Use 3 years.
+- Define the type of engineering work for that role.
+- Do not reuse the same opening across versions.
 
-### Must communicate
+### 2. Different hiring argument for every role
 
-- Who I am: target professional identity aligned with the job description.
-- Experience: relevant years of professional software engineering experience. Use 3 years.
-- Technical strengths: the most relevant languages, frameworks, platforms, and engineering capabilities for the target role.
-- Measurable impact: the strongest verified achievements, such as reduced latency, improved reliability, faster issue resolution, increased throughput, reduced cost, or improved processing efficiency.
-- Scale and business value: the size, complexity, transaction volume, or production environment in which those improvements were delivered.
+- Each summary must say why he fits that particular position.
+- .NET Developer: backend application development, C#, .NET, ASP.NET Core, REST APIs, application architecture, SQL Server, enterprise application performance.
+- Software Developer: software design, application development, API integration, distributed systems, messaging, debugging, testing, production delivery.
+- Data Engineer: data ingestion, ETL/ELT, pipeline architecture, data transformation, schema validation, data quality, orchestration, scalable data infrastructure.
+- Python Developer: Python application development, automation, backend services, APIs, data processing, and Python-specific implementation evidence.
+- Do not paste a different technology list into an otherwise identical summary.
 
-### Writing rules
+### 3. Select evidence for the target role
 
-- Lead with a clear professional identity and relevant years of experience.
-- Prioritize measurable engineering outcomes over generic responsibility statements.
-- Connect the technical work directly to the improvement it produced. Say what was optimized, automated, developed, or resolved, and the resulting impact.
-- Select the strongest two or three achievements that best match the target position. Quantified results over a long list of technologies.
-- Include relevant technical keywords naturally. Do not turn the summary into a skills inventory.
-- Demonstrate both engineering capability and business or operational value.
-- Use concrete metrics wherever verified evidence exists: percentages, latency, MTTR, transaction volume, throughput, SLA, cost savings.
-- Do not repeat achievements that are already prominent in the bullets.
-- Keep the language direct, distinctive, professional, and natural. No generic AI phrases, filler, exaggerated claims, or unsupported metrics.
-- Never invent or imply professional experience with a technology that is only supported by academic or personal projects. Exception: FastAPI stays in the locked Python summary stack, because the owner overrode that on 2026-12-03.
-- No fluff. No generic claims. No keyword stuffing. No unsupported accomplishments.
-- Tailor every summary to the target job description.
-- Must hook a recruiter in under 10 seconds.
-- Do not write "I would bring," "eager," "hands-on with," or "nearly 3 years."
-- Do not claim a research model was deployed in production.
+- Pick the two or three strongest verified accomplishments relevant to the position.
+- Use employer-specific achievements only when attribution is established.
+- Do not force the same achievement into every version.
+- Use different accomplishments when the record supports them.
 
-### Employer facts, keep distinct
+### 4. Measurable impact
 
-- The 45% SQL cut is TCS. Do not attach it to Hexagon.
-- The 10M+ volume and the 2-hour to 45-minute recovery are Hexagon.
-- Say diagnostic tooling. Do not write a Python monitoring or anomaly-detection system.
-- Do not name .NET in a Python summary.
+- Include performance, volume, latency, reliability, SLA, incidents, resolution time, deployment, or operational efficiency where verified.
+- Use precise metrics and say what they measure.
+- Do not combine unrelated metrics or imply one technology produced an outcome it did not cause.
 
-### Sentence one lead
+### 5. Factual accuracy
 
-- ML: Python, PyTorch, scikit-learn, computer vision, model development.
-- .NET: C#, .NET, APIs, backend engineering.
-- Data engineering: Python, SQL, Spark, cloud pipelines. Hadoop, HDFS, and Hive only if that job asks and a bullet shows the work.
-- Applied AI: LLMs, inference, RAG, and the engineering around them.
-- Research-heavy ML or AI: the paper, the method, and the measured result first. Research is not its own resume type.
-- Python: Python, FastAPI, and SQL.
+- Never invent employers, responsibilities, tools, platforms, ownership, implementation details, or metrics.
+- Distinguish professional experience from academic and personal projects.
+- Do not present exposure as hands-on production experience.
+- Do not attribute .NET accomplishments to Python, Python accomplishments to .NET, or one employer's results to another.
+- The 45% SQL cut is TCS. The 10M+ volume and the 2-hour to 45-minute recovery are Hexagon, from diagnostic tooling.
+- Do not write a Python monitoring or anomaly-detection system.
+- If a claim is uncertain, omit it or flag it.
 
-### Sentence two proof
+### 6. Varied, natural language
 
-- ML: the ResNet result, then production engineering so the model runs outside a notebook.
-- .NET: a production number such as the 10M+ transactions or the MTTR drop, then APIs and reliable backend systems.
-- Data engineering: a pipeline or SQL result, then pipelines that move and reconcile large data.
-- Applied AI: an inference result, such as the gateway latency drop, then serving, not a prompt demo.
-- Research-heavy: the 10% to 71% result is in sentence one. Sentence two is the method plus the production engineering he adds.
-- Python: the 45% SQL cut at TCS, then the Hexagon 10M+ volume and the 2-hour to 45-minute recovery, then the value clause.
+- Do not repeat the same sentence construction across versions.
+- Vary the opening, emphasis, achievement placement, and flow.
+- Do not repeat "building backend services, REST APIs, and data workflows."
+- No em dashes.
+- Avoid "proven record," "known for," "intersection of," "passionate professional," and "results-driven engineer."
+- No keyword stuffing. No "I would bring," "eager," "hands-on with," or "nearly 3 years."
 
-### Locked ML summary
+### 7. Technology selection
 
-Use this exact text for ML resumes:
+- Include only the most relevant five to eight technologies or capabilities.
+- Prioritize hands-on experience. Put role-critical tools in the summary.
+- Keep secondary tools in Skills and Experience.
+- Do not include a technology in a way that implies professional experience when it was only used in a personal project.
+- This supersedes the earlier FastAPI exception. FastAPI stays in projects and skills, not in a summary that reads as professional experience.
 
-Machine learning engineer with 3 years building data-intensive applications and computer vision models in Python, PyTorch, scikit-learn, and CNN architectures. Co-authored ACM ICICT 2026 research where adversarial training raised attacked ResNet-50 accuracy from about 10% to 71% on medical X-ray classification, and brings production engineering, APIs, SQL, and Azure pipelines, to models that have to run outside a notebook.
+### 8. Do not repeat the same achievement everywhere
 
-### Locked Python summary
+- Assign each accomplishment to the role where it makes the strongest argument.
+- SQL performance is central to backend and .NET roles.
+- Large-scale ingestion and data reliability are central to Data Engineer roles.
+- Distributed application development and messaging are central to Software Developer roles.
+- Reuse an achievement only when it is genuinely relevant, and change the surrounding explanation.
 
-Use this exact text for Python resumes. Locked 2026-12-03, 1:17 PM CT:
+### 9. Flexible structure
 
-Python Developer with 3 years of software engineering experience building backend services and REST API integrations in Python, FastAPI, and SQL. Reduced SQL query latency by 45% through indexing and execution-plan tuning at TCS, and supported Hexagon integrations processing 10M+ monthly transactions, where diagnostic tooling cut mean time to recovery from 2 hours to 45 minutes, bringing reliable, scalable backend systems and data workflows.
+- Do not force every summary into the same two-sentence formula.
+- Two or three concise sentences.
+- Possible shapes: identity then specialization then impact; identity then systems then scale; capability then approach then outcome; domain then accomplishment then differentiator.
+
+### 10. Length and readability
+
+- About 45 to 75 words unless the role needs more context.
+- Identity and strongest qualification must be clear in a 10-second scan.
+- Do not repeat the Skills section. Do not include education or GPA unless the role needs it.
+
+### 11. Evidence check before finalizing
+
+- Job alignment, years, stack support, employer attribution, implementation accuracy, metric trace, causality, differentiation from other versions, and readability.
+
+### 12. Output when rewriting multiple versions
+
+- Identify the hiring objective for each role.
+- Select the strongest verified evidence for each.
+- Map each achievement to its employer.
+- Draft each summary independently.
+- Compare side by side and remove repeated phrasing and duplicated achievements.
+- Verify every claim and metric.
+- Deliver each summary with one line on how it is positioned differently.
 
 ## Experience bullets
 
