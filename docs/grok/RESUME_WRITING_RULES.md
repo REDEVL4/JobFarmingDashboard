@@ -6,12 +6,46 @@ Do not send a resume or a message until the owner reviews it.
 
 ## Summary
 
+Locked 2026-12-03, 1:27 PM CT. Use these rules for every new summary.
+
+### Structure
+
 - Two sentences. No third sentence.
-- Sentence one is the role, 3 years, what he builds, and the tools that role needs.
-- Sentence two is one real result with a number, then what he brings as a concrete capability.
+- Sentence 1: Professional identity + relevant experience + strongest technical capabilities + systems or solutions built.
+- Sentence 2: Strongest measurable engineering achievements + scale + resulting performance, reliability, or business improvement.
+
+### Must communicate
+
+- Who I am: target professional identity aligned with the job description.
+- Experience: relevant years of professional software engineering experience. Use 3 years.
+- Technical strengths: the most relevant languages, frameworks, platforms, and engineering capabilities for the target role.
+- Measurable impact: the strongest verified achievements, such as reduced latency, improved reliability, faster issue resolution, increased throughput, reduced cost, or improved processing efficiency.
+- Scale and business value: the size, complexity, transaction volume, or production environment in which those improvements were delivered.
+
+### Writing rules
+
+- Lead with a clear professional identity and relevant years of experience.
+- Prioritize measurable engineering outcomes over generic responsibility statements.
+- Connect the technical work directly to the improvement it produced. Say what was optimized, automated, developed, or resolved, and the resulting impact.
+- Select the strongest two or three achievements that best match the target position. Quantified results over a long list of technologies.
+- Include relevant technical keywords naturally. Do not turn the summary into a skills inventory.
+- Demonstrate both engineering capability and business or operational value.
+- Use concrete metrics wherever verified evidence exists: percentages, latency, MTTR, transaction volume, throughput, SLA, cost savings.
+- Do not repeat achievements that are already prominent in the bullets.
+- Keep the language direct, distinctive, professional, and natural. No generic AI phrases, filler, exaggerated claims, or unsupported metrics.
+- Never invent or imply professional experience with a technology that is only supported by academic or personal projects. Exception: FastAPI stays in the locked Python summary stack, because the owner overrode that on 2026-12-03.
+- No fluff. No generic claims. No keyword stuffing. No unsupported accomplishments.
+- Tailor every summary to the target job description.
+- Must hook a recruiter in under 10 seconds.
 - Do not write "I would bring," "eager," "hands-on with," or "nearly 3 years."
 - Do not claim a research model was deployed in production.
-- Change the role, the tools, and the "what you bring" clause to match the job. Keep this shape.
+
+### Employer facts, keep distinct
+
+- The 45% SQL cut is TCS. Do not attach it to Hexagon.
+- The 10M+ volume and the 2-hour to 45-minute recovery are Hexagon.
+- Say diagnostic tooling. Do not write a Python monitoring or anomaly-detection system.
+- Do not name .NET in a Python summary.
 
 ### Sentence one lead
 
@@ -20,7 +54,7 @@ Do not send a resume or a message until the owner reviews it.
 - Data engineering: Python, SQL, Spark, cloud pipelines. Hadoop, HDFS, and Hive only if that job asks and a bullet shows the work.
 - Applied AI: LLMs, inference, RAG, and the engineering around them.
 - Research-heavy ML or AI: the paper, the method, and the measured result first. Research is not its own resume type.
-- Python: Python, FastAPI, and SQL. FastAPI is project work, but the owner locked it into the Python summary stack on 2026-12-03.
+- Python: Python, FastAPI, and SQL.
 
 ### Sentence two proof
 
@@ -29,7 +63,7 @@ Do not send a resume or a message until the owner reviews it.
 - Data engineering: a pipeline or SQL result, then pipelines that move and reconcile large data.
 - Applied AI: an inference result, such as the gateway latency drop, then serving, not a prompt demo.
 - Research-heavy: the 10% to 71% result is in sentence one. Sentence two is the method plus the production engineering he adds.
-- Python: the 45% SQL cut is TCS. The 10M+ volume and the 2-hour to 45-minute recovery are Hexagon. Say diagnostic tooling. Do not write a Python monitoring or anomaly-detection system, and do not name .NET in a Python summary.
+- Python: the 45% SQL cut at TCS, then the Hexagon 10M+ volume and the 2-hour to 45-minute recovery, then the value clause.
 
 ### Locked ML summary
 
