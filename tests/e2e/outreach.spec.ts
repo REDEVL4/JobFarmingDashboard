@@ -40,5 +40,11 @@ test.describe("Outreach Bot Leads - Auth & Security Boundaries", () => {
       }
     );
     assertProtected(transitionRes.status(), transitionRes.headers()["location"]);
+
+    const resumeRes = await request.get(
+      "/api/outreach/leads/07a6d7ed-d9ce-4346-b83a-4be6f4a30a10/resume",
+      { maxRedirects: 0 }
+    );
+    assertProtected(resumeRes.status(), resumeRes.headers()["location"]);
   });
 });

@@ -116,5 +116,137 @@ test.describe("Authenticated Owner Views & Ground Truth Verification", () => {
     await botLeadsTab.click();
     await expect(botLeadsTab).toHaveAttribute("aria-selected", "true");
   });
+
+  test("8. Outreach Lead Resume Dialog: storage key opens PDF dialog; /workspace/ path shows 409 inside dialog without leaving page", async ({
+    page,
+  }) => {
+    const storagePath = "applications/sqlite_li_test/resume/v1/Cloud_Tailored_Resume.pdf";
+    const workspacePath = "/workspace/outreach-v1/resumes/test/Local_Bot_Resume.pdf";
+    const localBotErrorMsg =
+      "This resume is still on the outreach bot and has not been uploaded. Ask the bot to upload it to jobbot-application-docs and save the storage path on the lead.";
+
+    const mockStorageLead = {
+      id: "lead-storage-test",
+      owner_id: "f2729195-5445-4272-ab85-cac5b03b0967",
+      post_url: "https://www.linkedin.com/posts/example-storage",
+      source: "linkedin",
+      author_name: "Cloud Storage Lead",
+      company: "Acme Corp",
+      role_title: "Full Stack Engineer",
+      has_clear_jd: true,
+      score: 88,
+      state: "awaiting_approval",
+      draft_channel: "email",
+      draft_text: "Draft for cloud storage lead.",
+      approved_text: null,
+      resume_path: storagePath,
+      created_at: "2026-12-02T18:00:00Z",
+      updated_at: "2026-12-02T18:05:00Z",
+    };
+
+    const mockWorkspaceLead = {
+      id: "lead-workspace-test",
+      owner_id: "f2729195-5445-4272-ab85-cac5b03b0967",
+      post_url: "https://www.linkedin.com/posts/example-workspace",
+      source: "linkedin",
+      author_name: "Workspace Path Lead",
+      company: "Beta Systems",
+      role_title: "Backend Engineer",
+      has_clear_jd: true,
+      score: 79,
+      state: "awaiting_approval",
+      draft_channel: "email",
+      draft_text: "Draft for workspace lead.",
+      approved_text: null,
+      resume_path: workspacePath,
+      created_at: "2026-12-02T17:00:00Z",
+      updated_at: "2026-12-02T17:05:00Z",
+    };
+
+    await page.route("**/api/outreach/leads?*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: [mockStorageLead, mockWorkspaceLead],
+          counts: { all: 2, awaiting_approval: 2 },
+        }),
+      });
+    });
+
+    await page.route("**/api/outreach/leads/lead-storage-test", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, lead: mockStorageLead, events: [] }),
+      });
+    });
+
+    await page.route("**/api/outreach/leads/lead-workspace-test", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, lead: mockWorkspaceLead, events: [] }),
+      });
+    });
+
+    await page.route("**/api/outreach/leads/lead-storage-test/resume", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          signedUrl: "data:application/pdf,%PDF-1.4%20MockPDF",
+          fileName: "Cloud_Tailored_Resume.pdf",
+          path: storagePath,
+        }),
+      });
+    });
+
+    await page.route("**/api/outreach/leads/lead-workspace-test/resume", async (route) => {
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ error: localBotErrorMsg }),
+      });
+    });
+
+    await page.goto("/outreach");
+
+    // Trigger client lead list load cleanly without refreshing the page
+    const stateFilter = page.getByLabel("Filter bot leads by state");
+    await stateFilter.selectOption("all");
+
+    // 1. Storage key lead: emerald chip shows only filename and opens dialog with PDF iframe
+    const chip = page.getByTestId("lead-resume-chip");
+    await expect(chip).toHaveText("Cloud_Tailored_Resume.pdf");
+    await chip.click();
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("Cloud_Tailored_Resume.pdf")).toBeVisible();
+    await expect(dialog.locator("iframe")).toBeVisible();
+    await expect(dialog.getByRole("link", { name: /Open in new tab/i })).toHaveAttribute(
+      "href",
+      `/api/outreach/attachment-url?path=${encodeURIComponent(storagePath)}`
+    );
+
+    // Close via Escape
+    await page.keyboard.press("Escape");
+    await expect(dialog).not.toBeVisible();
+
+    // 2. /workspace/ lead: chip opens dialog and shows 409 message without leaving /outreach
+    await page.getByText("Workspace Path Lead").first().click();
+    await expect(chip).toHaveText("Local_Bot_Resume.pdf");
+    await chip.click();
+
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(localBotErrorMsg)).toBeVisible();
+    await expect(page).toHaveURL(/\/outreach$/);
+
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+  });
 });
 

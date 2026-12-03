@@ -563,6 +563,54 @@ export function getLeadStateBadgeClass(state: string | null | undefined): string
   return "bg-muted text-muted-foreground border-border/60";
 }
 
+export const BOT_LOCAL_RESUME_ERROR =
+  "This resume is still on the outreach bot and has not been uploaded. Ask the bot to upload it to jobbot-application-docs and save the storage path on the lead.";
+
+/**
+ * Extracts only the file name (last segment) from a storage or file path.
+ */
+export function getResumeFileName(resumePath: string | null | undefined): string {
+  const cleaned = (resumePath || "").trim();
+  if (!cleaned) return "Resume";
+  const parts = cleaned.split(/[/\\]+/).filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1] : "Resume";
+}
+
+/**
+ * Classifies a lead resume_path as traversal ('..'), local bot path (e.g. '/workspace/...'),
+ * or a valid storage object key inside 'jobbot-application-docs'.
+ */
+export function classifyResumeStoragePath(resumePath: string | null | undefined): {
+  kind: "empty" | "traversal" | "local_bot_path" | "storage_key";
+  cleanPath: string;
+} {
+  const cleanPath = (resumePath || "").trim();
+  if (!cleanPath) {
+    return { kind: "empty", cleanPath: "" };
+  }
+
+  // Reject directory traversal segments
+  if (cleanPath.includes("..")) {
+    return { kind: "traversal", cleanPath };
+  }
+
+  // Reject local bot filesystem paths (e.g. /workspace/..., leading slash, Windows drive, ./ or ~/)
+  if (
+    cleanPath.startsWith("/workspace/") ||
+    cleanPath === "/workspace" ||
+    cleanPath.startsWith("workspace/") ||
+    cleanPath.startsWith("/") ||
+    cleanPath.startsWith("\\") ||
+    cleanPath.startsWith("./") ||
+    cleanPath.startsWith("~/") ||
+    /^[A-Za-z]:[\\/]/.test(cleanPath)
+  ) {
+    return { kind: "local_bot_path", cleanPath };
+  }
+
+  return { kind: "storage_key", cleanPath };
+}
+
 /**
  * Builds the timeline for display in the Outreach message list.
  * - For LinkedIn CRM interactions + proposals: returns OutreachInteraction[] with deleted markers collapsed.

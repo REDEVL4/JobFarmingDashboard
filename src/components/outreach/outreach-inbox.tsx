@@ -33,6 +33,13 @@ import {
   User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn, formatDateTime, formatRelativeTime } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -44,6 +51,7 @@ import {
   canTransitionLead,
   getLeadStateBadgeClass,
   LEAD_STATE_FILTERS,
+  getResumeFileName,
 } from "@/lib/outreach-helpers";
 import type { DbOutreachContact } from "@/types/database";
 import type {
@@ -134,6 +142,100 @@ export function OutreachInbox({
   const [leadErrorFeedback, setLeadErrorFeedback] = useState<string | null>(null);
   const [leadSuccessFeedback, setLeadSuccessFeedback] = useState<string | null>(null);
   const [showFullPostText, setShowFullPostText] = useState<boolean>(false);
+
+  // Bot Lead Resume Dialog State
+  const [resumeDialogOpen, setResumeDialogOpen] = useState<boolean>(false);
+  const [resumeDialogLoading, setResumeDialogLoading] = useState<boolean>(false);
+  const [resumeDialogFileName, setResumeDialogFileName] = useState<string>("Resume");
+  const [resumeDialogPath, setResumeDialogPath] = useState<string | null>(null);
+  const [resumeDialogUrl, setResumeDialogUrl] = useState<string | null>(null);
+  const [resumeDialogError, setResumeDialogError] = useState<string | null>(null);
+  const resumeObjectUrlRef = useRef<string | null>(null);
+  const resumeRequestIdRef = useRef<number>(0);
+
+  const revokeResumeObjectUrl = () => {
+    if (resumeObjectUrlRef.current) {
+      URL.revokeObjectURL(resumeObjectUrlRef.current);
+      resumeObjectUrlRef.current = null;
+    }
+  };
+
+  const closeResumeDialog = () => {
+    resumeRequestIdRef.current += 1;
+    revokeResumeObjectUrl();
+    setResumeDialogOpen(false);
+    setResumeDialogLoading(false);
+    setResumeDialogUrl(null);
+    setResumeDialogError(null);
+    setResumeDialogPath(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      revokeResumeObjectUrl();
+    };
+  }, []);
+
+  const handleOpenLeadResume = async (lead: OutreachLead) => {
+    if (!lead.resume_path) return;
+
+    const reqId = resumeRequestIdRef.current + 1;
+    resumeRequestIdRef.current = reqId;
+    revokeResumeObjectUrl();
+
+    const fileName = getResumeFileName(lead.resume_path);
+    setResumeDialogFileName(fileName);
+    setResumeDialogPath(null);
+    setResumeDialogUrl(null);
+    setResumeDialogError(null);
+    setResumeDialogLoading(true);
+    setResumeDialogOpen(true);
+
+    try {
+      const res = await fetch(`/api/outreach/leads/${encodeURIComponent(lead.id)}/resume`, {
+        cache: "no-store",
+      });
+
+      if (resumeRequestIdRef.current !== reqId) {
+        return;
+      }
+
+      const contentType = (res.headers.get("content-type") || "").toLowerCase();
+      if (res.ok && contentType.includes("application/pdf")) {
+        const blob = await res.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        if (resumeRequestIdRef.current !== reqId) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        resumeObjectUrlRef.current = objectUrl;
+        setResumeDialogUrl(objectUrl);
+        setResumeDialogPath(lead.resume_path);
+        return;
+      }
+
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setResumeDialogError(json.error || `Failed to load resume (${res.status})`);
+        return;
+      }
+
+      if (json.signedUrl) {
+        setResumeDialogUrl(json.signedUrl);
+        setResumeDialogPath(json.path || lead.resume_path);
+      } else {
+        setResumeDialogError("Resume URL could not be generated.");
+      }
+    } catch (err: any) {
+      if (resumeRequestIdRef.current === reqId) {
+        setResumeDialogError(err?.message || "Failed to load resume.");
+      }
+    } finally {
+      if (resumeRequestIdRef.current === reqId) {
+        setResumeDialogLoading(false);
+      }
+    }
+  };
 
   const leadTimelineItems = useMemo(() => {
     return buildOutreachTimeline(leadEvents, { mode: "lead" });
@@ -1890,15 +1992,18 @@ export function OutreachInbox({
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {selectedLead.resume_path && (
-                    <span
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 text-[11px] font-medium"
-                      title={selectedLead.resume_path}
+                    <button
+                      type="button"
+                      data-testid="lead-resume-chip"
+                      onClick={() => void handleOpenLeadResume(selectedLead)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 text-[11px] font-medium transition-colors cursor-pointer"
+                      title={getResumeFileName(selectedLead.resume_path)}
                     >
                       <FileText className="h-3.5 w-3.5 shrink-0" />
                       <span className="max-w-[140px] truncate">
-                        {selectedLead.resume_path.split("/").pop() || "Resume"}
+                        {getResumeFileName(selectedLead.resume_path)}
                       </span>
-                    </span>
+                    </button>
                   )}
 
                   {selectedLead.author_profile_url && (
@@ -2101,10 +2206,19 @@ export function OutreachInbox({
                     </span>
                     <span
                       className="font-medium text-xs truncate max-w-[240px] sm:max-w-sm"
-                      title={selectedLead.resume_path}
+                      title={getResumeFileName(selectedLead.resume_path)}
                     >
-                      {selectedLead.resume_path.split("/").pop()}
+                      {getResumeFileName(selectedLead.resume_path)}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenLeadResume(selectedLead)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-background hover:bg-muted border border-input text-foreground transition-colors shrink-0 ml-1 cursor-pointer"
+                      title="Preview resume"
+                    >
+                      <span>Open</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </button>
                   </div>
                 )}
 
@@ -2895,6 +3009,68 @@ export function OutreachInbox({
           </>
         )}
       </section>
+
+      {/* Bot Lead Resume Preview Dialog */}
+      <Dialog
+        open={resumeDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            closeResumeDialog();
+          }
+        }}
+      >
+        <DialogContent className="max-w-4xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 min-w-0">
+              <FileText className="h-4 w-4 text-emerald-500 shrink-0" />
+              <span className="truncate">{resumeDialogFileName}</span>
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="min-h-[160px] flex flex-col justify-center">
+            {resumeDialogLoading ? (
+              <div className="py-12 flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                <RotateCw className="h-5 w-5 animate-spin text-primary" />
+                <span className="text-xs font-medium">Loading resume…</span>
+              </div>
+            ) : resumeDialogError ? (
+              <div className="flex items-start gap-2.5 text-xs text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/20 p-3.5 rounded-lg leading-relaxed">
+                <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{resumeDialogError}</span>
+              </div>
+            ) : resumeDialogUrl ? (
+              <iframe
+                src={resumeDialogUrl}
+                title={resumeDialogFileName}
+                className="w-full h-[70vh] rounded-lg border border-border bg-white"
+              />
+            ) : null}
+          </div>
+
+          <DialogFooter>
+            {resumeDialogPath && !resumeDialogError && (
+              <a
+                href={`/api/outreach/attachment-url?path=${encodeURIComponent(resumeDialogPath)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground transition-colors"
+              >
+                <span>Open in new tab</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={closeResumeDialog}
+              className="h-8 text-xs font-medium cursor-pointer"
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
