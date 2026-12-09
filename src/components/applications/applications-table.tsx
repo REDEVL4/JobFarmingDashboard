@@ -13,6 +13,7 @@ import {
   X,
   ExternalLink,
   FileText,
+  ScrollText,
   Bookmark,
   Check,
   Sparkles,
@@ -718,6 +719,17 @@ export function ApplicationsTable({ initialApplications }: ApplicationsTableProp
                           <FileText className="h-3.5 w-3.5" />
                         </a>
                       )}
+                      {app.coverLetterUrl && (
+                        <a
+                          href={app.coverLetterUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="View Cover Letter (PDF)"
+                          className="p-1.5 rounded hover:bg-slate-800 text-muted-foreground hover:text-emerald-400 transition-colors"
+                        >
+                          <ScrollText className="h-3.5 w-3.5" />
+                        </a>
+                      )}
                       <Button
                         variant="ghost"
                         size="sm"
@@ -818,6 +830,17 @@ export function ApplicationsTable({ initialApplications }: ApplicationsTableProp
                     >
                       <FileText className="h-3 w-3" />
                       Resume
+                    </a>
+                  )}
+                  {app.coverLetterUrl && (
+                    <a
+                      href={app.coverLetterUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] text-emerald-400 hover:underline"
+                    >
+                      <ScrollText className="h-3 w-3" />
+                      Cover letter
                     </a>
                   )}
                 </div>
