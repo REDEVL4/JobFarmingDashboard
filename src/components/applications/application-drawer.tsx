@@ -9,6 +9,7 @@ import {
   DollarSign,
   ExternalLink,
   FileText,
+  ScrollText,
   Clock,
   User,
   Mail,
@@ -121,6 +122,17 @@ export function ApplicationDrawer({ application, onClose }: ApplicationDrawerPro
                 >
                   <FileText className="h-3.5 w-3.5" />
                   <span>View Resume (PDF)</span>
+                </a>
+              )}
+              {application.coverLetterUrl && (
+                <a
+                  href={application.coverLetterUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors"
+                >
+                  <ScrollText className="h-3.5 w-3.5" />
+                  <span>View Cover Letter (PDF)</span>
                 </a>
               )}
             </div>

@@ -1,5 +1,11 @@
 import { getAuthenticatedOwner } from "./supabase/server";
 import { normalizeStatus } from "./normalization/status-map";
+import { fetchAllRows } from "./supabase-page";
+import {
+  indexDocuments,
+  resolveApplicationDocuments,
+  type ApplicationDocumentRow,
+} from "./application-documents";
 import type {
   ApplicationViewItem,
   DashboardMetrics,
@@ -56,34 +62,59 @@ export async function fetchApplications(): Promise<DataResult<ApplicationViewIte
       };
     }
 
-    // Execute authenticated query with owner session RLS
+    // PostgREST caps each response at 1,000 rows. Page every table the
+    // dashboard reads in full so later applications keep their documents.
     const [appsRes, oppsRes, docsRes] = await Promise.all([
-      auth.client
-        .from("jf_applications")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      auth.client
-        .from("jf_opportunities")
-        .select(
-          "id, company, job_title, requisition_id, posting_url, application_url, salary_text, work_mode, employment_type, hire_type, fit_score, fit_explanation, discovery_source, location"
-        ),
-      auth.client
-        .from("jf_documents")
-        .select("id, application_id, doc_type, original_filename, storage_path, mime_type"),
+      fetchAllRows(async (from, to) => {
+        const { data, error } = await auth.client
+          .from("jf_applications")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to);
+        return { data, error };
+      }),
+      fetchAllRows(async (from, to) => {
+        const { data, error } = await auth.client
+          .from("jf_opportunities")
+          .select(
+            "id, company, job_title, requisition_id, posting_url, application_url, salary_text, work_mode, employment_type, hire_type, fit_score, fit_explanation, discovery_source, location"
+          )
+          .order("id", { ascending: true })
+          .range(from, to);
+        return { data, error };
+      }),
+      fetchAllRows(async (from, to) => {
+        const { data, error } = await auth.client
+          .from("jf_documents")
+          .select("id, application_id, doc_type, original_filename, storage_path, mime_type")
+          .order("id", { ascending: true })
+          .range(from, to);
+        return { data, error };
+      }),
     ]);
 
-    if (appsRes.error) {
-      console.error("Supabase query error for jf_applications:", appsRes.error.message);
+    const failedLoad = (
+      [
+        { table: "jf_applications", error: appsRes.error },
+        { table: "jf_opportunities", error: oppsRes.error },
+        { table: "jf_documents", error: docsRes.error },
+      ] as const
+    ).find((load) => load.error);
+
+    if (failedLoad?.error) {
+      const { table, error: queryError } = failedLoad;
+      console.error(`Supabase query error for ${table}:`, queryError.message);
       const isPermission =
-        appsRes.error.code === "42501" ||
-        appsRes.error.message.toLowerCase().includes("permission") ||
-        appsRes.error.message.toLowerCase().includes("policy") ||
-        appsRes.error.message.toLowerCase().includes("rls");
+        queryError.code === "42501" ||
+        queryError.message.toLowerCase().includes("permission") ||
+        queryError.message.toLowerCase().includes("policy") ||
+        queryError.message.toLowerCase().includes("rls");
 
       return {
         data: [],
         status: isPermission ? "permission_denied" : "connection_error",
-        error: `Database query failed: ${appsRes.error.message} (${appsRes.error.code || "UNKNOWN"})`,
+        error: `Database query failed for ${table}: ${queryError.message} (${queryError.code || "UNKNOWN"})`,
       };
     }
 
@@ -100,16 +131,9 @@ export async function fetchApplications(): Promise<DataResult<ApplicationViewIte
       ((oppsRes.data || []) as DbJobOpportunity[]).map((o) => [o.id, o])
     );
 
-    const docsByAppMap = new Map<string, any[]>();
-    const docsByIdMap = new Map<string, any>();
-    ((docsRes.data || []) as any[]).forEach((doc) => {
-      docsByIdMap.set(doc.id, doc);
-      if (doc.application_id) {
-        const existing = docsByAppMap.get(doc.application_id) || [];
-        existing.push(doc);
-        docsByAppMap.set(doc.application_id, existing);
-      }
-    });
+    const { docsByApp: docsByAppMap, docsById: docsByIdMap } = indexDocuments(
+      (docsRes.data || []) as ApplicationDocumentRow[]
+    );
 
     const applications: ApplicationViewItem[] = (data as DbJobApplication[]).map((item) => {
       const rawStatus = item.application_status || item.status || "Applied";
@@ -117,27 +141,15 @@ export async function fetchApplications(): Promise<DataResult<ApplicationViewIte
       const { normalized } = normalizeStatus(rawStatus, hiringStage);
       const opp = item.opportunity_id ? oppsMap.get(item.opportunity_id) : undefined;
 
-      const appDocs = docsByAppMap.get(item.id) || [];
-      const resumeDoc =
-        appDocs.find((d) => d.doc_type === "resume") ||
-        (item.resume_document_id ? docsByIdMap.get(item.resume_document_id) : undefined);
-      const coverLetterDoc =
-        appDocs.find((d) => d.doc_type === "cover_letter") ||
-        (item.cover_letter_document_id ? docsByIdMap.get(item.cover_letter_document_id) : undefined);
-
-      const resumeUrl = resumeDoc ? `/api/documents/${resumeDoc.id}` : undefined;
-      const resumeFileName = resumeDoc?.original_filename || "Tailored Resume (PDF)";
-      const coverLetterUrl = coverLetterDoc ? `/api/documents/${coverLetterDoc.id}` : undefined;
+      const {
+        resumeUrl,
+        resumeFileName,
+        coverLetterUrl,
+        documents: mappedDocuments,
+      } = resolveApplicationDocuments(item, docsByAppMap, docsByIdMap);
 
       const postingUrl = item.posting_url || opp?.posting_url || undefined;
       const applicationUrl = item.application_url || opp?.application_url || undefined;
-
-      const mappedDocuments = appDocs.map((d) => ({
-        id: d.id,
-        name: d.original_filename || (d.doc_type === "resume" ? "Resume (PDF)" : "Cover Letter (PDF)"),
-        type: d.doc_type,
-        url: `/api/documents/${d.id}`,
-      }));
 
       const salaryText = opp?.salary_text || "Not disclosed";
 
